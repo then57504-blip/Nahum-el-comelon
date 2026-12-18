@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>La Fiesta de Nahum</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: Arial, sans-serif; color: #ddd; }
+  canvas { display: block; position: fixed; inset: 0; z-index: 0; touch-action: none; }
+  #hud { position: fixed; top: 0; left: 0; right: 0; padding: 10px; display: flex; justify-content: space-between; z-index: 10; pointer-events: none; font-size: 13px; text-shadow: 0 0 4px #000; }
+  #hud div { background: rgba(0,0,0,0.45); padding: 5px 9px; border-radius: 6px; }
+  #message { position: fixed; left: 50%; bottom: 140px; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 10px 16px; border-radius: 6px; max-width: 85%; text-align: center; z-index: 20; opacity: 0; transition: opacity .3s; pointer-events: none; font-size: 14px; }
+  #message.show { opacity: 1; }
+  #joystick { position: fixed; left: 22px; bottom: 25px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.2); z-index: 30; touch-action: none; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255,255,255,0.25); border: 2px solid rgba(255,255,255,0.4); }
+  #interactBtn, #flashBtn { position: fixed; right: 22px; z-index: 30; border: none; border-radius: 50%; background: rgba(180,30,30,0.65); color: white; font-weight: bold; touch-action: none; }
+  #interactBtn { bottom: 85px; width: 72px; height: 72px; font-size: 14px; }
+  #flashBtn { bottom: 25px; width: 55px; height: 55px; font-size: 11px; background: rgba(40,80,160,0.65); }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.94); z-index: 100; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 25px; }
+  .overlay.show { display: flex; }
+  .overlay h1 { font-size: 26px; margin-bottom: 14px; color: #b33; letter-spacing: 1px; }
+  .overlay h2 { font-size: 20px; margin-bottom: 10px; color: #c55; }
+  .overlay p { max-width: 520px; line-height: 1.5; margin-bottom: 16px; font-size: 15px; color: #ccc; }
+  .overlay button { padding: 12px 28px; margin: 6px; border: none; border-radius: 6px; background: #7a1f1f; color: white; font-size: 16px; cursor: pointer; }
+  .overlay button:hover { background: #a52a2a; }
+  .overlay button:disabled { background: #333; color: #777; cursor: not-allowed; }
+  #noteText { max-width: 520px; line-height: 1.6; font-size: 15px; color: #ddd; margin-bottom: 20px; white-space: pre-line; }
+  #deathScreen h1 { color: #f00; font-size: 34px; }
+  #endingScreen h1 { color: #b33; }
+  .small { font-size: 12px; color: #777; margin-top: 12px; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div id="levelLabel">Sótano</div>
+  <div id="keysLabel">Llaves: 0</div>
+  <div id="batteryLabel">Linterna: 100%</div>
+  <div id="notesLabel">Notas: 0/8</div>
+</div>
+
+<div id="message"></div>
+
+<div id="joystick"><div id="knob"></div></div>
+<button id="interactBtn">E</button>
+<button id="flashBtn">Luz</button>
+
+<div id="startScreen" class="overlay show">
+  <h1>LA FIESTA DE NAHUM</h1>
+  <p>Juego de terror para adultos. Contiene violencia, sangre y canibalismo ficticio. Todos los personajes son ficticios.</p>
+  <p>Despiertas en el sótano de la casa de Nahum. Encuentra las llaves, evita que te atrape y descubre qué pasó con los invitados.</p>
+  <button id="startBtn">COMENZAR</button>
+  <button id="resetBtn">Borrar partida</button>
+  <div class="small">Usa WASD o el joystick. Arrastra para mirar. E para interactuar.</div>
+</div>
+
+<div id="noteOverlay" class="overlay">
+  <h2 id="noteTitle">Nota</h2>
+  <p id="noteText"></p>
+  <button id="noteClose">Cerrar</button>
+</div>
+
+<div id="deathScreen" class="overlay">
+  <h1>NAHUM TE ATRAPÓ</h1>
+  <p>La casa vuelve a quedar en silencio.</p>
+</div>
+
+<div id="endingScreen" class="overlay">
+  <h1 id="endingTitle">Final</h1>
+  <p id="endingText"></p>
+  <div id="endingButtons"></div>
+  <button id="playAgain">Volver a jugar</button>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const LEVELS = [
+  {
+    name: 'Sótano', w: 20, d: 20, wall: 0x2b2b2b, floor: 0x171717, fog: 0x050505,
+    intro: 'Despiertas en el sótano. La puerta está cerrada por fuera. Encuentra la llave.',
+    needKeys: 1,
+    items: [{ type: 'key', pos: [7, 7] }, { type: 'battery', pos: [-7, -7] }],
+    notes: [{ id: 'n1', pos: [0, 5], title: 'Nota rota', text: 'Abre la puerta, no puedo respirar.\n— Daniel' }],
+    enemyStart: [6, 6], patrol: [[6, 6], [-6, 6], [-6, -6], [6, -6]]
+  },
+  {
+    name: 'Sala', w: 20, d: 20, wall: 0x332a24, floor: 0x1d1714, fog: 0x070505,
+    intro: 'La sala está a oscuras. Hay sangre en la alfombra y una grabadora sobre la mesa.',
+    needKeys: 1,
+    items: [{ type: 'key', pos: [-7, 6] }, { type: 'battery', pos: [7, -6] }],
+    notes: [{ id: 'n2', pos: [0, 4], title: 'Grabadora', text: 'Hoy sí me van a ayudar. Todos van a sentir lo que sintió Daniel.\n— Nahum' }],
+    enemyStart: [-6, 6], patrol: [[-6, 6], [6, 6], [6, -6], [-6, -6]]
+  },
+  {
+    name: 'Cocina', w: 20, d: 20, wall: 0x2f2f2a, floor: 0x1a1a17, fog: 0x070706,
+    intro: 'La cocina huele mal. Hay ollas grandes y un recetario manchado.',
+    needKeys: 1,
+    items: [{ type: 'key', pos: [7, -7] }, { type: 'battery', pos: [-7, 7] }],
+    notes: [{ id: 'n3', pos: [4, 0], title: 'Recetario', text: 'La carne no se desperdicia. Nada se desperdicia.\n— Nahum' }],
+    enemyStart: [0, 6], patrol: [[0, 6], [7, 0], [0, -6], [-7, 0]]
+  },
+  {
+    name: 'Garaje', w: 20, d: 20, wall: 0x242424, floor: 0x151515, fog: 0x040404,
+    intro: 'El garaje está abierto. El auto de Bayardo sigue aquí, con la puerta del conductor manchada.',
+    needKeys: 1,
+    items: [{ type: 'key', pos: [-7, -6] }, { type: 'battery', pos: [7, 6] }],
+    notes: [{ id: 'n4', pos: [0, 5], title: 'Celular de Bayardo', text: 'Voy a llamar a la policía. Nadie me cree. Nahum no está bien.\n— Bayardo' }],
+    enemyStart: [-6, 0], patrol: [[-6, 0], [0, 0], [6, 0], [0, 6]]
+  },
+  {
+    name: 'Segunda planta', w: 20, d: 20, wall: 0x302a2a, floor: 0x1b1717, fog: 0x060404,
+    intro: 'El pasillo de arriba es largo. Las puertas de los cuartos están entreabiertas.',
+    needKeys: 1,
+    items: [{ type: 'key', pos: [7, 7] }, { type: 'battery', pos: [-7, -7] }],
+    notes: [{ id: 'n5', pos: [-4, 4], title: 'Celular de Víctor', text: 'Video: Daniel en el sótano. Lo dejamos solo. Nadie volvió por él.\n— Víctor' }],
+    enemyStart: [5, -5], patrol: [[5, -5], [-5, -5], [-5, 5], [5, 5]]
+  },
+  {
+    name: 'Cuartos', w: 20, d: 20, wall: 0x2a2626, floor: 0x181515, fog: 0x050303,
+    intro: 'Uno de los cuartos tiene la cama cubierta con una sábana. El aire está pesado.',
+    needKeys: 1,
+    items: [{ type: 'key', pos: [-7, 7] }, { type: 'battery', pos: [7, -7] }],
+    notes: [{ id: 'n6', pos: [3, 0], title: 'Diario de Nahum', text: 'Alexito quería traer gente armada. Yo solo me defendí. Desde entonces ya no pude parar.' }],
+    enemyStart: [-5, -5], patrol: [[-5, -5], [5, -5], [5, 5], [-5, 5]]
+  },
+  {
+    name: 'Biblioteca', w: 20, d: 20, wall: 0x2c261f, floor: 0x19140f, fog: 0x060403,
+    intro: 'La biblioteca está llena de fotos clavadas en la pared. Tachu sigue atado en una silla.',
+    needKeys: 1,
+    items: [{ type: 'key', pos: [7, 0] }, { type: 'battery', pos: [-7, 0] }],
+    notes: [{ id: 'n7', pos: [0, -4], title: 'Video de Tachu', text: 'Nahum nos juzga. Dice que no ayudamos a Daniel. Dice que ahora nosotros somos la carne.' }],
+    enemyStart: [0, 6], patrol: [[0, 6], [6, 0], [0, -6], [-6, 0]]
+  },
+  {
+    name: 'Cobertizo', w: 20, d: 20, wall: 0x24201a, floor: 0x14120e, fog: 0x040302,
+    intro: 'El cobertizo está al fondo. Aquí termina todo. Necesitas dos llaves para abrir la puerta.',
+    needKeys: 2,
+    items: [{ type: 'key', pos: [7, 7] }, { type: 'key', pos: [-7, -7] }, { type: 'battery', pos: [0, 0] }],
+    notes: [{ id: 'n8', pos: [0, 5], title: 'Carta final', text: 'Daniel, perdóname. Ya no sé quién soy. Solo quería que alguien se quedara conmigo.' }],
+    enemyStart: [0, -6], patrol: [[0, -6], [6, 0], [0, 6], [-6, 0]]
+  }
+];
+
+const totalNotes = LEVELS.reduce((a, l) => a + l.notes.length, 0);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 100);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const flashlight = new THREE.SpotLight(0xfff1cc, 2.2, 20, Math.PI / 5, 0.45, 1);
+flashlight.position.set(0, 0, 0);
+flashlight.target.position.set(0, 0, -1);
+camera.add(flashlight);
+camera.add(flashlight.target);
+scene.add(camera);
+
+const ambient = new THREE.AmbientLight(0x404040, 0.35);
+scene.add(ambient);
+
+let levelGroup = null;
+let colliders = [];
+let itemMeshes = [];
+let enemy = null;
+let exitPos = new THREE.Vector3();
+let currentLevel = 0;
+let gameActive = false;
+let transitioning = false;
+let flashlightOn = true;
+let battery = 100;
+let inventory = { keys: 0 };
+let notesRead = new Set();
+
+const player = {
+  pos: new THREE.Vector3(0, 1.6, 8),
+  yaw: 0,
+  pitch: 0,
+  speed: 3.4
+};
+
+const keys = {};
+const joyVec = { x: 0, y: 0 };
+let joyActive = false, joyId = null, joyStart = { x: 0, y: 0 };
+let lookId = null, lastX = 0, lastY = 0;
+let msgTimeout = null;
+
+function $(id) { return document.getElementById(id); }
+
+function showMessage(text, ms = 3200) {
+  const el = $('message');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(msgTimeout);
+  msgTimeout = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+function updateHUD() {
+  $('levelLabel').textContent = LEVELS[currentLevel].name;
+  $('keysLabel').textContent = 'Llaves: ' + inventory.keys + ' / ' + LEVELS[currentLevel].needKeys;
+  $('batteryLabel').textContent = 'Linterna: ' + Math.max(0, Math.round(battery)) + '%';
+  $('notesLabel').textContent = 'Notas: ' + notesRead.size + '/' + totalNotes;
+}
+
+function saveGame() {
+  localStorage.setItem('nahumSave', JSON.stringify({ level: currentLevel, notes: [...notesRead] }));
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem('nahumSave');
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
+function playDeathSound() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 0.8, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = ctx.createGain();
+    g.gain.value = 0.35;
+    src.connect(g).connect(ctx.destination);
+    src.start();
+  } catch {}
+}
+
+function startAmbient() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 48;
+    gain.gain.value = 0.025;
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+  } catch {}
+}
+
+function addBox(x, z, w, d, mat, height = 3, y = 1.5) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), mat);
+  mesh.position.set(x, y, z);
+  levelGroup.add(mesh);
+  colliders.push(new THREE.Box3().setFromObject(mesh));
+  return mesh;
+}
+
+function buildLevel(index) {
+  currentLevel = index;
+  const L = LEVELS[index];
+  transitioning = false;
+  inventory.keys = 0;
+  battery = 100;
+  flashlightOn = true;
+
+  if (levelGroup) scene.remove(levelGroup);
+  levelGroup = new THREE.Group();
+  scene.add(levelGroup);
+  colliders = [];
+  itemMeshes = [];
+
+  scene.fog = new THREE.Fog(L.fog, 2, L.w * 0.85);
+  scene.background = new THREE.Color(L.fog);
+
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(L.w, L.d),
+    new THREE.MeshStandardMaterial({ color: L.floor, roughness: 1 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  levelGroup.add(floor);
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: L.wall, roughness: 1 });
+  const gap = 3;
+  addBox(0, L.d / 2, L.w, 0.5, wallMat);
+  addBox(-L.w / 2, 0, 0.5, L.d, wallMat);
+  addBox(L.w / 2, 0, 0.5, L.d, wallMat);
+  addBox(-(L.w + gap) / 4, -L.d / 2, (L.w - gap) / 2, 0.5, wallMat);
+  addBox((L.w + gap) / 4, -L.d / 2, (L.w - gap) / 2, 0.5, wallMat);
+
+  exitPos.set(0, 1.5, -L.d / 2 + 0.45);
+  const exitMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 3, 0.2),
+    new THREE.MeshStandardMaterial({ color: 0x1f3a1f, emissive: 0x0a1a0a })
+  );
+  exitMesh.position.copy(exitPos);
+  levelGroup.add(exitMesh);
+
+  const amb = new THREE.AmbientLight(0x404040, 0.45);
+  levelGroup.add(amb);
+  for (let i = 0; i < 3; i++) {
+    const pl = new THREE.PointLight(0xffaa66, 0.7, 11);
+    pl.position.set((i - 1) * L.w / 3, 2.7, (i % 2 ? 1 : -1) * L.d / 4);
+    levelGroup.add(pl);
+  }
+
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x3a2a1a, roughness: 1 });
+  addBox(0, 0, 1.2, 1.2, crateMat, 1.2, 0.6);
+  addBox(L.w / 4, -L.d / 4, 0.9, 0.9, crateMat, 1, 0.5);
+  addBox(-L.w / 4, L.d / 4, 0.9, 0.9, crateMat, 1, 0.5);
+
+  L.items.forEach(item => {
+    let mesh;
+    if (item.type === 'key') {
+      mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.3, 0.6),
+        new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0x553300 })
+      );
+      mesh.position.set(item.pos[0], 0.6, item.pos[1]);
+    } else {
+      mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.18, 0.55, 8),
+        new THREE.MeshStandardMaterial({ color: 0x3399ff, emissive: 0x002244 })
+      );
+      mesh.position.set(item.pos[0], 0.4, item.pos[1]);
+    }
+    levelGroup.add(mesh);
+    itemMeshes.push({ type: item.type, mesh });
+  });
+
+  L.notes.forEach(note => {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.06, 0.7),
+      new THREE.MeshStandardMaterial({ color: 0xeeeecc, emissive: 0x333322 })
+    );
+    mesh.position.set(note.pos[0], 0.15, note.pos[1]);
+    mesh.rotation.y = Math.random() * 2;
+    levelGroup.add(mesh);
+    itemMeshes.push({ type: 'note', id: note.id, title: note.title, text: note.text, mesh });
+  });
+
+  if (index >= 2) {
+    for (let i = 0; i < 8; i++) {
+      const stain = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.5 + Math.random(), 0.5 + Math.random()),
+        new THREE.MeshBasicMaterial({ color: 0x4a0000, transparent: true, opacity: 0.75 })
+      );
+      stain.rotation.x = -Math.PI / 2;
+      stain.position.set((Math.random() - 0.5) * (L.w - 3), 0.02, (Math.random() - 0.5) * (L.d - 3));
+      levelGroup.add(stain);
+    }
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.8, 0.3, 1.8),
+      new THREE.MeshStandardMaterial({ color: 0x3a1010 })
+    );
+    body.position.set(4, 0.15, -4);
+    levelGroup.add(body);
+  }
+
+  enemy = createEnemy(L.enemyStart, L.patrol);
+  player.pos.set(0, 1.6, L.d / 2 - 2);
+  player.yaw = 0;
+  player.pitch = 0;
+  camera.position.copy(player.pos);
+  camera.rotation.set(0, 0, 0);
+
+  updateHUD();
+  showMessage(L.intro, 4200);
+  saveGame();
+}
+
+function createEnemy(start, patrol) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.45, 1.1, 4, 8),
+    new THREE.MeshStandardMaterial({ color: 0x4a2a1a })
+  );
+  body.position.y = 0.9;
+  g.add(body);
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.32, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0x6b3a2a })
+  );
+  head.position.y = 1.75;
+  g.add(head);
+  g.position.set(start[0], 0, start[1]);
+  levelGroup.add(g);
+  return { mesh: g, patrol: patrol, patrolIndex: 0 };
+}
+
+function canMove(x, z, radius = 0.35) {
+  for (const b of colliders) {
+    if (x > b.min.x - radius && x < b.max.x + radius && z > b.min.z - radius && z < b.max.z + radius) return false;
+  }
+  return true;
+}
+
+function movePlayer(dx, dz) {
+  if (canMove(player.pos.x + dx, player.pos.z)) player.pos.x += dx;
+  if (canMove(player.pos.x, player.pos.z + dz)) player.pos.z += dz;
+}
+
+function updatePlayer(dt) {
+  let mx = 0, mz = 0;
+  if (keys['w'] || keys['ArrowUp']) mz -= 1;
+  if (keys['s'] || keys['ArrowDown']) mz += 1;
+  if (keys['a'] || keys['ArrowLeft']) mx -= 1;
+  if (keys['d'] || keys['ArrowRight']) mx += 1;
+  mx += joyVec.x;
+  mz += joyVec.y;
+
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+
+  const forwardX = -Math.sin(player.yaw);
+  const forwardZ = -Math.cos(player.yaw);
+  const rightX = Math.cos(player.yaw);
+  const rightZ = -Math.sin(player.yaw);
+
+  const dx = (forwardX * -mz + rightX * mx) * player.speed * dt;
+  const dz = (forwardZ * -mz + rightZ * mx) * player.speed * dt;
+  movePlayer(dx, dz);
+
+  camera.position.set(player.pos.x, 1.6, player.pos.z);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+
+  if (flashlightOn) {
+    battery -= dt * 0.85;
+    if (battery <= 0) { battery = 0; flashlightOn = false; showMessage('La linterna se apagó.'); }
+  }
+  flashlight.visible = flashlightOn;
+  updateHUD();
+}
+
+function updateEnemy(dt) {
+  if (!enemy) return;
+  const ep = enemy.mesh.position;
+  const p = new THREE.Vector3(player.pos.x, 0, player.pos.z);
+  const dist = ep.distanceTo(p);
+
+  let target;
+  let speed;
+  const detection = flashlightOn ? 14 : 7;
+
+  if (dist < detection) {
+    target = p;
+    speed = 2.35;
+  } else {
+    const wp = enemy.patrol[enemy.patrolIndex];
+    target = new THREE.Vector3(wp[0], 0, wp[1]);
+    speed = 0.9;
+    if (ep.distanceTo(target) < 0.5) {
+      enemy.patrolIndex = (enemy.patrolIndex + 1) % enemy.patrol.length;
+    }
+  }
+
+  const dir = target.clone().sub(ep);
+  dir.y = 0;
+  if (dir.length() > 0.05) dir.normalize();
+
+  const nx = ep.x + dir.x * speed * dt;
+  const nz = ep.z + dir.z * speed * dt;
+
+  if (canMove(nx, ep.z, 0.45)) ep.x = nx;
+  if (canMove(ep.x, nz, 0.45)) ep.z = nz;
+
+  if (dist < 1.0) die();
+}
+
+function nearestItem() {
+  let best = null, bestDist = 2.0;
+  for (const item of itemMeshes) {
+    const d = item.mesh.position.distanceTo(player.pos);
+    if (d < bestDist) { bestDist = d; best = item; }
+  }
+  return best;
+}
+
+function interact() {
+  if (!gameActive) return;
+  const item = nearestItem();
+  if (!item) { showMessage('No hay nada cerca.'); return; }
+
+  if (item.type === 'key') {
+    inventory.keys++;
+    levelGroup.remove(item.mesh);
+    itemMeshes = itemMeshes.filter(i => i !== item);
+    showMessage('Encontraste una llave.');
+    updateHUD();
+  } else if (item.type === 'battery') {
+    battery = 100;
+    flashlightOn = true;
+    levelGroup.remove(item.mesh);
+    itemMeshes = itemMeshes.filter(i => i !== item);
+    showMessage('Batería recargada.');
+    updateHUD();
+  } else if (item.type === 'note') {
+    notesRead.add(item.id);
+    saveGame();
+    updateHUD();
+    gameActive = false;
+    $('noteTitle').textContent = item.title;
+    $('noteText').textContent = item.text;
+    $('noteOverlay').classList.add('show');
+    levelGroup.remove(item.mesh);
+    itemMeshes = itemMeshes.filter(i => i !== item);
+  }
+}
+
+function closeNote() {
+  $('noteOverlay').classList.remove('show');
+  gameActive = true;
+}
+
+function die() {
+  if (!gameActive || transitioning) return;
+  transitioning = true;
+  gameActive = false;
+  playDeathSound();
+  $('deathScreen').classList.add('show');
+  setTimeout(() => {
+    $('deathScreen').classList.remove('show');
+    buildLevel(currentLevel);
+    gameActive = true;
+  }, 1800);
+}
+
+function checkExit() {
+  if (!gameActive || transitioning) return;
+  if (player.pos.distanceTo(exitPos) < 2.0) {
+    const L = LEVELS[currentLevel];
+        if (inventory.keys >= L.needKeys) {
+      transitioning = true;
+      gameActive = false;
+      if (currentLevel === LEVELS.length - 1) {
+        showEndingChoice();
+      } else {
+        currentLevel++;
+        saveGame();
+        buildLevel(currentLevel);
+        gameActive = true;
+      }
+    } else {
+      showMessage('La puerta está cerrada. Necesitas ' + L.needKeys + ' llave(s).');
+    }
+  }
+}
+
+function showEndingChoice() {
+  $('endingScreen').classList.add('show');
+  $('endingTitle').textContent = 'El cobertizo';
+  $('endingText').textContent = 'Nahum está acorralado. Tachu sigue atado en la biblioteca. Tú decides qué hacer.';
+  const box = $('endingButtons');
+  box.innerHTML = '';
+
+  const b1 = document.createElement('button');
+  b1.textContent = 'Escapar solo';
+  b1.onclick = () => showEnding('Escape solo', 'Sales de la casa y corres hasta el camino. No miras atrás. Al amanecer, la puerta del cobertizo sigue cerrada. Nunca sabrás qué pasó con Tachu.');
+  box.appendChild(b1);
+
+  const b2 = document.createElement('button');
+  b2.textContent = 'Liberar a Tachu';
+  b2.onclick = () => showEnding('Rescate', 'Regresas por Tachu. Lo desatas y escapan juntos. El cobertizo arde a sus espaldas. Nahum no sale.');
+  box.appendChild(b2);
+
+  const b3 = document.createElement('button');
+  b3.textContent = 'Confrontar a Nahum';
+  b3.disabled = notesRead.size < totalNotes;
+  if (notesRead.size < totalNotes) b3.textContent += ' (faltan notas)';
+  b3.onclick = () => showEnding('La verdad', 'Le muestras todas las notas. Nahum llora por Daniel y confiesa que ya no sabe quién es. Tú decides llamar a la policía y dejarlo vivir con lo que hizo.');
+  box.appendChild(b3);
+}
+
+function showEnding(title, text) {
+  $('endingTitle').textContent = title;
+  $('endingText').textContent = text;
+  const box = $('endingButtons');
+  box.innerHTML = '';
+  gameActive = false;
+}
+
+function resetGame() {
+  localStorage.removeItem('nahumSave');
+  notesRead = new Set();
+  currentLevel = 0;
+  buildLevel(0);
+  gameActive = true;
+}
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - animate.last) / 1000 || 0, 0.05);
+  animate.last = now;
+  if (gameActive) {
+    updatePlayer(dt);
+    updateEnemy(dt);
+    checkExit();
+  }
+  renderer.render(scene, camera);
+}
+animate.last = performance.now();
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.4) return;
+  lookId = e.pointerId;
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+
+window.addEventListener('pointermove', e => {
+  if (e.pointerId === lookId) {
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    player.yaw -= dx * 0.003;
+    player.pitch -= dy * 0.003;
+    player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+  }
+  if (joyActive && e.pointerId === joyId) {
+    let dx = e.clientX - joyStart.x;
+    let dy = e.clientY - joyStart.y;
+    const max = 42;
+    const len = Math.hypot(dx, dy);
+    if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+    $('knob').style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    joyVec.x = dx / max;
+    joyVec.y = dy / max;
+  }
+});
+
+window.addEventListener('pointerup', e => {
+  if (e.pointerId === lookId) lookId = null;
+  if (e.pointerId === joyId) {
+    joyActive = false;
+    joyId = null;
+    joyVec.x = 0;
+    joyVec.y = 0;
+    $('knob').style.transform = 'translate(0,0)';
+  }
+});
+
+$('joystick').addEventListener('pointerdown', e => {
+  joyActive = true;
+  joyId = e.pointerId;
+  const r = $('joystick').getBoundingClientRect();
+  joyStart.x = r.left + r.width / 2;
+  joyStart.y = r.top + r.height / 2;
+  $('joystick').setPointerCapture(e.pointerId);
+  e.stopPropagation();
+});
+
+window.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === 'e' || e.key === 'E') interact();
+  if (e.key === 'f' || e.key === 'F') toggleFlash();
+});
+
+window.addEventListener('keyup', e => { keys[e.key] = false; });
+
+function toggleFlash() {
+  if (battery <= 0) { showMessage('No queda batería.'); return; }
+  flashlightOn = !flashlightOn;
+  showMessage(flashlightOn ? 'Linterna encendida.' : 'Linterna apagada.');
+}
+
+$('flashBtn').addEventListener('click', toggleFlash);
+$('interactBtn').addEventListener('click', interact);
+$('noteClose').addEventListener('click', closeNote);
+
+$('startBtn').addEventListener('click', () => {
+  $('startScreen').classList.remove('show');
+  startAmbient();
+  const saved = loadGame();
+  if (saved) {
+    currentLevel = Math.min(saved.level || 0, LEVELS.length - 1);
+    notesRead = new Set(saved.notes || []);
+  }
+  buildLevel(currentLevel);
+  gameActive = true;
+});
+
+$('resetBtn').addEventListener('click', () => {
+  localStorage.removeItem('nahumSave');
+  notesRead = new Set();
+  currentLevel = 0;
+  showMessage('Partida borrada.');
+});
+
+$('playAgain').addEventListener('click', () => {
+  $('endingScreen').classList.remove('show');
+  gameActive = true;
+  buildLevel(currentLevel);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
